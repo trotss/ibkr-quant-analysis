@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartera Quant</title>
+<script src="{{ url_for('plotly_js') }}"></script>
+<style>
+  body{font:14px/1.5 system-ui,sans-serif;background:#f6f6f4;color:#191919;margin:0;padding:16px}
+  main{max-width:1150px;margin:auto}
+  h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:0 0 10px}
+  .muted{color:#666}
+  section,form{background:#fff;border:1px solid #e4e4e0;border-radius:10px;padding:16px;margin:14px 0;min-width:0}
+  form{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+  input,select{max-width:100%;box-sizing:border-box}
+  label{max-width:100%;display:flex;flex-direction:column;font-size:12px;color:#666}
+  input,select,button{font:inherit;padding:5px 8px;border:1px solid #ccc;border-radius:6px;background:#fff}
+  button{cursor:pointer}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px}
+  .grid section{margin:0}
+  .scroll{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+  th,td{padding:6px 8px;border-bottom:1px solid #eee;text-align:right;white-space:nowrap}
+  th:first-child,td:first-child{text-align:left}
+  nav{position:sticky;top:0;z-index:5;background:#f6f6f4;padding:8px 0;display:flex;flex-wrap:wrap;gap:16px}
+  nav a{color:#1c5fae;text-decoration:none} [id]{scroll-margin-top:44px}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:8px 0 14px}
+  .tiles div{background:#fff;border:1px solid #e4e4e0;border-radius:10px;padding:10px 14px;display:flex;flex-direction:column}
+  .tiles span{font-size:12px;color:#666} .tiles b{font-size:19px}
+  .warn{background:#fff6e0;border:1px solid #f2d58a;border-radius:8px;padding:8px 12px;margin:8px 0}
+  .error{background:#fdecec;border:1px solid #f3b4b4;border-radius:8px;padding:12px}
+</style>
+</head>
+<body><main>
+<h1>Cartera Quant</h1>
+<form method="get">
+  <label>Desde <input type="date" name="start" value="{{ form.start }}"></label>
+  <label>Benchmark <input name="benchmark" value="{{ form.benchmark }}" size="6"></label>
+  <label>Tipo libre de riesgo (%) <input name="rf" value="{{ form.rf }}" size="5"></label>
+  <label>Pesos sobre <select name="basis">
+    <option value="positions" {{ 'selected' if form.basis=='positions' }}>Posiciones invertidas</option>
+    <option value="netliq" {{ 'selected' if form.basis=='netliq' }}>Patrimonio neto (caja y apalancamiento)</option></select></label>
+  <label>Deriva Monte Carlo <select name="drift">
+    <option value="historical" {{ 'selected' if form.drift=='historical' }}>Histórica</option>
+    <option value="zero" {{ 'selected' if form.drift=='zero' }}>Cero (solo riesgo)</option></select></label>
+  <button>Recalcular</button>
+  <button name="refresh" value="1">Actualizar desde IBKR</button>
+</form>
+
+{% if error %}<div class="error">{{ error }}</div>{% else %}
+<div class="muted">Cuenta {{ s.account }} · patrimonio {{ '{:,.0f}'.format(s.net_liq) }} {{ s.base }} ·
+  leído {{ s.fetched.strftime('%d/%m/%Y %H:%M') }} · ventana {{ a.start.strftime('%d/%m/%Y') }} – {{ a.end.strftime('%d/%m/%Y') }} ({{ a.obs }} días)</div>
+<div class="muted">Simulación histórica de tus posiciones <b>actuales</b> con pesos constantes; no es la rentabilidad real de tu cuenta. Cifras en {{ s.base }}.</div>
+{% for w in a.warnings %}<div class="warn">{{ w }}</div>{% endfor %}
+{% if s.excluded %}<div class="warn">Fuera del análisis:
+  {% for e in s.excluded %}{{ e.symbol }} ({{ e.type }}, {{ '{:,.0f}'.format(e.value) }} {{ s.base }}: {{ e.reason }}){{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}
+
+<nav><a href="#reparto">Reparto</a><a href="#rend">Rendimiento</a><a href="#riesgo">Riesgo</a>
+<a href="#opt">Optimización</a><a href="#futuro">Escenarios</a><a href="/export.csv">Descargar CSV</a></nav>
+
+<div class="tiles">
+  {% set money = '{:,.0f}' %}
+  <div><span>Patrimonio neto</span><b>{{ money.format(s.net_liq) }} {{ s.base }}</b></div>
+  <div><span>P&amp;L latente</span><b>{{ '{:+,.0f}'.format(a.pnl_total) }} {{ s.base }}</b></div>
+  {% for key, title in [('TotalCashValue','Liquidez'),('BuyingPower','Poder de compra'),('MaintMarginReq','Margen de mantenimiento')] %}
+  <div><span>{{ title }}</span><b>{{ money.format(s.summary[key]) ~ ' ' ~ s.base if s.summary[key] is not none else '—' }}</b></div>{% endfor %}
+  <div><span>Colchón de margen</span><b>{{ '{:.0%}'.format(s.summary.Cushion) if s.summary.Cushion is not none else '—' }}</b></div>
+  <div><span>VaR 95% a 1 día</span><b>{{ money.format(a.money.var) }} {{ s.base }}</b></div>
+  <div><span>Pérdida media si se supera</span><b>{{ money.format(a.money.cvar) }} {{ s.base }}</b></div>
+</div>
+
+<div class="grid" id="reparto">
+<section><h2>Reparto por posición</h2><div id="alloc_positions"></div></section>
+<section><h2>Reparto por sector</h2><div id="alloc_sector"></div></section>
+<section><h2>Reparto por divisa de cotización</h2><div id="alloc_currency"></div></section>
+<section><h2>Reparto por tipo de activo</h2><div id="alloc_kind"></div></section>
+</div>
+<p class="muted">Exposición en valor absoluto; incluye opciones y otros instrumentos, y la liquidez si es positiva.</p>
+<section><h2>Concentración</h2>
+  Mayor posición: <b>{{ '{:.1%}'.format(a.concentration.top1) }}</b> · Tres mayores: <b>{{ '{:.1%}'.format(a.concentration.top3) }}</b> ·
+  Posiciones: <b>{{ a.concentration.count }}</b> · Número efectivo: <b>{{ '{:.1f}'.format(a.concentration.effective) }}</b> ·
+  HHI: <b>{{ '{:.2f}'.format(a.concentration.hhi) }}</b>
+  <div class="muted">El número efectivo indica a cuántas posiciones del mismo tamaño equivale tu cartera.</div></section>
+
+<div class="grid" id="rend">
+<section><h2>P&amp;L latente por posición</h2><div id="pnl"></div></section>
+<section><h2>Rentabilidad mensual simulada</h2><div id="monthly"></div></section>
+</div>
+<section><h2>Rendimiento por posición ({{ s.base }})</h2><div class="scroll"><table>
+  <tr><th>Activo</th><th>Sector</th><th>P&amp;L latente</th><th>1 mes</th><th>3 meses</th><th>Año en curso</th><th>1 año</th><th>Desde máx. 52s</th><th>Volatilidad 1a</th><th>Beta 1a</th></tr>
+  {% for r in a.perf %}<tr><td>{{ r.symbol }}</td><td>{{ r.sector }}</td><td>{{ '{:+.1%}'.format(r.pnl_pct) if r.pnl_pct is not none else '—' }}</td>
+  {% for k in ['m1','m3','ytd','y1','off_high'] %}<td>{{ '{:+.1%}'.format(r[k]) if r[k] is not none else '—' }}</td>{% endfor %}
+  <td>{{ '{:.1%}'.format(r.vol) }}</td><td>{{ '{:.2f}'.format(r.beta) }}</td></tr>{% endfor %}
+</table></div></section>
+
+<div class="grid" id="riesgo">
+<section><h2>Scorecard</h2><div class="scroll"><table>
+  <tr><th>Métrica</th><th>Cartera</th><th>{{ form.benchmark }}</th><th>Estado</th></tr>
+  {% for m, p, b, state, ok in a.scorecard %}<tr><td>{{ m }}</td><td>{{ p }}</td><td>{{ b }}</td><td>{{ '✓' if ok else '⚠' }} {{ state }}</td></tr>{% endfor %}
+</table></div></section>
+<section><h2>Posiciones</h2><div class="scroll"><table>
+  <tr><th>Símbolo</th><th>Cantidad</th><th>Precio</th><th>Valor ({{ s.base }})</th><th>P&amp;L latente</th><th>Peso</th></tr>
+  {% for p in s.positions %}<tr><td>{{ p.symbol }}</td><td>{{ '{:,.4g}'.format(p.quantity) }}</td><td>{{ '{:,.2f}'.format(p.price) }} {{ p.currency }}</td>
+  <td>{{ '{:,.0f}'.format(p.value) }}</td><td>{{ '{:+,.0f}'.format(p.pnl) }}</td><td>{{ '{:.1%}'.format(a.weights[loop.index0]) }}</td></tr>{% endfor %}
+</table></div></section>
+</div>
+
+<section><h2>Curva de capital (base 100)</h2><div id="equity"></div></section>
+<div class="grid">
+<section><h2>Drawdown</h2><div id="drawdown"></div></section>
+<section><h2>Sharpe rodante</h2><div id="rolling"></div></section>
+<section><h2>Correlaciones</h2><div id="corr"></div></section>
+<section><h2>Peso frente a contribución al riesgo</h2><div id="risk"></div></section>
+</div>
+
+<section><h2>Descomposición de riesgo y retorno</h2><div class="scroll"><table>
+  <tr><th>Activo</th><th>Peso</th><th>CAGR</th><th>Contrib. retorno</th><th>Volatilidad</th><th>MCR</th><th>Contrib. riesgo</th><th>Aporte al VaR ({{ s.base }})</th></tr>
+  {% for r in a.breakdown %}<tr><td>{{ r.symbol }}</td>{% for k in ['weight','cagr','ret_contrib','vol','mcr','pcr'] %}<td>{{ '{:.2%}'.format(r[k]) }}</td>{% endfor %}<td>{{ '{:,.0f}'.format(r.var_money) }}</td></tr>{% endfor %}
+</table></div></section>
+
+<div class="grid">
+<section><h2>CAPM: alfa y beta</h2><div class="scroll"><table>
+  <tr><td>Alfa de Jensen anualizado</td><td>{{ '{:.2%}'.format(a.capm.alpha) }}</td></tr>
+  <tr><td>Beta</td><td>{{ '{:.2f}'.format(a.capm.beta) }}</td></tr>
+  <tr><td>R²</td><td>{{ '{:.1%}'.format(a.capm.r2) }}</td></tr>
+  <tr><td>p-valor del alfa</td><td>{{ '{:.3f}'.format(a.capm.p) }}{{ ' (no significativo)' if a.capm.p > 0.05 }}</td></tr>
+  <tr><td>VaR / CVaR 95% diario</td><td>{{ '{:.2%}'.format(a['var']) }} / {{ '{:.2%}'.format(a.cvar) }}</td></tr>
+</table></div></section>
+<section><h2>Estrés: 5 peores días de {{ form.benchmark }}</h2><div class="scroll"><table>
+  <tr><th>Fecha</th><th>{{ form.benchmark }}</th><th>Cartera</th>{% for n in a.names %}<th>{{ n }}</th>{% endfor %}</tr>
+  {% for d in a.stress %}<tr><td>{{ d.date.strftime('%d/%m/%Y') }}</td><td>{{ '{:.2%}'.format(d.bench) }}</td><td><b>{{ '{:.2%}'.format(d.port) }}</b></td>
+  {% for x in d.assets %}<td>{{ '{:.2%}'.format(x) }}</td>{% endfor %}</tr>{% endfor %}
+</table></div></section>
+</div>
+
+{% if a.frontier %}
+<section id="opt"><h2>Frontera eficiente de Markowitz</h2><div id="frontier"></div>
+<div class="scroll"><table><tr><th>Activo</th><th>Actual</th><th>Máx. Sharpe</th><th>Mín. varianza</th><th>Paridad de riesgo</th></tr>
+  {% for o in a.optimal %}<tr><td>{{ o.symbol }}</td>{% for k in ['current','msr','gmv','rp'] %}<td>{{ '{:.1%}'.format(o[k]) }}</td>{% endfor %}</tr>{% endfor %}
+</table></div>
+<h2 style="margin-top:18px">Rebalanceo equivalente en {{ s.base }} (+ comprar, − vender)</h2>
+<div class="scroll"><table><tr><th>Activo</th><th>Máx. Sharpe</th><th>Mín. varianza</th><th>Paridad de riesgo</th></tr>
+  {% for o in a.optimal %}<tr><td>{{ o.symbol }}</td>{% for k in ['d_msr','d_gmv','d_rp'] %}<td>{{ '{:+,.0f}'.format(o[k]) }}</td>{% endfor %}</tr>{% endfor %}
+</table></div>
+<p class="muted">Solo en largo y calculado sobre el mismo periodo que se evalúa: depende mucho de la muestra, no incluye costes ni impuestos y no es una recomendación.</p></section>
+{% endif %}
+{% if a.dendro %}<section><h2>Agrupamiento jerárquico</h2><div id="dendro"></div></section>{% endif %}
+
+<section id="futuro"><h2>Escenarios: movimiento de {{ form.benchmark }}</h2><div class="scroll"><table>
+  <tr><th>Movimiento del mercado</th><th>Impacto estimado ({{ s.base }})</th><th>Sobre la cartera</th></tr>
+  {% for c in a.scenarios %}<tr><td>{{ '{:+.0%}'.format(c.shock) }}</td><td>{{ '{:+,.0f}'.format(c.pnl) }}</td><td>{{ '{:+.1%}'.format(c.pct) }}</td></tr>{% endfor %}
+</table></div><p class="muted">Aproximación lineal con la beta del último año de cada posición; en una caída real las pérdidas pueden ser mayores.</p></section>
+
+<section><h2>Monte Carlo a 1 año (t-Student)</h2><div id="mc"></div>
+<p>P10: <b>{{ '{:,.0f}'.format(a.mc.final[10]) }}</b> · Mediana: <b>{{ '{:,.0f}'.format(a.mc.final[50]) }}</b> ·
+   P90: <b>{{ '{:,.0f}'.format(a.mc.final[90]) }}</b> {{ s.base }} · probabilidad de acabar en pérdidas: <b>{{ '{:.0%}'.format(a.mc.prob_loss) }}</b></p>
+<p class="muted">Con deriva histórica se asume que el rendimiento pasado continúa. Usa «Cero» para ver solo la dispersión.</p></section>
+
+<script>
+{% for id, fig in figs.items() %}
+(function(f){ Plotly.newPlot('{{ id }}', f.data, f.layout, {responsive:true, displaylogo:false}); })({{ fig|safe }});
+{% endfor %}
+</script>
+{% endif %}
+</main></body></html>
