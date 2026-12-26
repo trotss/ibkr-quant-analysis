@@ -15,7 +15,7 @@ A local web application for quantitative analysis of a stock and ETF portfolio. 
 
 - [What it does](#what-it-does)
 - [Quick start](#quick-start)
-- [The two modes](#the-two-modes)
+- [Working](#working)
 - [Dashboard tour](#dashboard-tour)
 - [Architecture](#architecture)
 - [Methodology](#methodology)
@@ -49,17 +49,17 @@ python app.py
 
 Open <http://127.0.0.1:5000>, choose a mode and press **Calcular** (Calculate). Nothing is fetched until you do.
 
-## The two modes
+## Working
 
-| | Interactive Brokers | Manual portfolio |
-|---|---|---|
-| Positions | Read from your account | Typed as ticker and percentage |
-| Price history | IBKR (optional Yahoo Finance fallback for USD) | Yahoo Finance |
-| Requires TWS or IB Gateway | Yes, running and logged in | No |
-| Weights | Invested positions, or net liquidation value | Percentage of the capital you enter |
-| Unallocated money | Account cash | Cash with zero return |
-| Short positions | Supported | Not supported |
-| Unrealised P&L and margin | Yes | No |
+| | IB Features |
+|---|---|
+| Positions | Read from your account  |
+| Price history | IBKR (optional Yahoo Finance fallback for USD)  |
+| Requires TWS or IB Gateway | Yes, running and logged in  |
+| Weights | Invested positions, or net liquidation value  |
+| Unallocated money | Account cash  |
+| Short positions | Supported  |
+| Unrealised P&L and margin | Yes |
 
 ### Interactive Brokers mode
 
