@@ -7,7 +7,6 @@ A local web application for quantitative analysis of a stock and ETF portfolio. 
 ![Charts](https://img.shields.io/badge/Charts-Plotly-3F4F75)
 ![IBKR](https://img.shields.io/badge/IBKR-read--only-D81222)
 
-![Overview of the dashboard in manual mode](docs/img/overview.png)
 
 > All screenshots in this document use fictitious tickers and simulated prices. The interface itself is in Spanish.
 
