@@ -1,6 +1,6 @@
 # Cartera Quant
 
-A local web application for quantitative analysis of a stock and ETF portfolio. It reads your positions from Interactive Brokers, or takes a list of tickers and weights that you type, and turns them into a dashboard of allocation, performance, risk, optimisation and simulation.
+A local web application for quantitative analysis of a stock and ETF portfolio. It reads your positions from Interactive Brokers and turns them into a dashboard of allocation, performance, risk, optimisation and simulation.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)
 ![Flask](https://img.shields.io/badge/Web-Flask-000000)
@@ -76,22 +76,6 @@ In TWS or IB Gateway, open **API > Settings** in the global configuration and:
 
 Set your account in `IB_ACCOUNT` (see [Configuration](#configuration)). The currency-ledger option that adds the `$LEDGER-` prefix to account values must be unchecked, otherwise exchange rates are not found.
 
-### Manual mode
-
-Write one position per line, using Yahoo Finance symbols:
-
-```text
-NFLX 30
-ORCL: 25%
-SAN.MC;20,5
-VOD.L 10
-```
-
-- Markets outside the United States need a suffix (`.MC` for Madrid, `.L` for London).
-- The total cannot exceed 100%. Anything missing is held as cash.
-- Choose the capital and its currency: EUR, USD, GBP or CHF.
-- The result URL contains the portfolio, so a bookmark saves it.
-
 ## Dashboard tour
 
 ### Allocation
@@ -139,7 +123,6 @@ Comparing each asset's weight with its share of total risk shows which positions
 flowchart LR
     U([Browser]) -->|mode and parameters| A[app.py<br/>Flask routes and cache]
     A -->|IBKR mode| I[ibkr.py]
-    A -->|manual mode| M[manual.py]
     I -->|read-only API| T[(TWS or<br/>IB Gateway)]
     I -.->|optional fallback| Y[(Yahoo Finance)]
     M --> Y
@@ -246,12 +229,11 @@ $env:IB_PORT="4001"; $env:IB_ACCOUNT="U1234567"; python app.py
 |-- app.py              Flask server: routes, input validation, cache, CSV export
 |-- config.py           Settings and environment variables
 |-- ibkr.py             Positions, account data, history and FX from the TWS API
-|-- manual.py           Parsing of typed portfolios and Yahoo Finance download
 |-- quant.py            Metrics, optimisation, clustering and Monte Carlo
 |-- charts.py           Plotly figures
 |-- templates/
 |   `-- index.html      Single-page dashboard
-|-- docs/img/           Screenshots used in this document
+|-- README.md           Description of the proyect
 `-- requirements.txt    Dependencies
 ```
 
